@@ -1,0 +1,140 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Customer, keyed by Telegram user id (stored as text so it stays exact).
+model User {
+  telegramId     String    @id
+  username       String?
+  firstName      String?
+  language       String    @default("en")
+  broadcastOptIn Boolean?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  bookings       Booking[]
+  tickets        Ticket[]
+}
+
+model Service {
+  id          Int             @id @default(autoincrement())
+  nameEn      String
+  nameRu      String
+  namePl      String
+  durationMin Int
+  priceCents  Int
+  active      Boolean         @default(true)
+  masters     MasterService[]
+  bookings    Booking[]
+}
+
+model Master {
+  id       Int             @id @default(autoincrement())
+  name     String
+  active   Boolean         @default(true)
+  services MasterService[]
+  hours    WorkingHours[]
+  bookings Booking[]
+}
+
+model MasterService {
+  masterId  Int
+  serviceId Int
+  master    Master  @relation(fields: [masterId], references: [id], onDelete: Cascade)
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([masterId, serviceId])
+}
+
+/// weekday is ISO: 1 = Monday … 7 = Sunday, in the studio timezone.
+model WorkingHours {
+  id        Int    @id @default(autoincrement())
+  masterId  Int
+  weekday   Int
+  startMin  Int
+  endMin    Int
+  master    Master @relation(fields: [masterId], references: [id], onDelete: Cascade)
+
+  @@unique([masterId, weekday])
+}
+
+model Booking {
+  id              Int           @id @default(autoincrement())
+  userId          String
+  serviceId       Int
+  masterId        Int
+  startsAt        DateTime
+  endsAt          DateTime
+  status          BookingStatus @default(confirmed)
+  reminder24hSent Boolean       @default(false)
+  reminder2hSent  Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  user            User          @relation(fields: [userId], references: [telegramId])
+  service         Service       @relation(fields: [serviceId], references: [id])
+  master          Master        @relation(fields: [masterId], references: [id])
+
+  @@index([masterId, startsAt])
+  @@index([userId, status, startsAt])
+}
+
+enum BookingStatus {
+  confirmed
+  cancelled
+}
+
+model FaqItem {
+  id         Int     @id @default(autoincrement())
+  category   String
+  questionEn String
+  questionRu String
+  questionPl String
+  answerEn   String
+  answerRu   String
+  answerPl   String
+  keywords   String
+  sortOrder  Int     @default(0)
+  active     Boolean @default(true)
+}
+
+model Ticket {
+  id              Int             @id @default(autoincrement())
+  userId          String
+  status          TicketStatus    @default(open)
+  anchorMessageId Int?
+  createdAt       DateTime        @default(now())
+  closedAt        DateTime?
+  user            User            @relation(fields: [userId], references: [telegramId])
+  messages        TicketMessage[]
+  relays          RelayMessage[]
+
+  @@index([userId, status])
+}
+
+enum TicketStatus {
+  open
+  closed
+}
+
+model TicketMessage {
+  id        Int      @id @default(autoincrement())
+  ticketId  Int
+  from      String
+  text      String
+  createdAt DateTime @default(now())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+}
+
+/// Telegram message id in the operators group, so a reply can be routed back.
+model RelayMessage {
+  groupMessageId Int    @id
+  ticketId       Int
+  ticket         Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+}
